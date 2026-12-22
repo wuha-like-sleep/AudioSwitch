@@ -46,7 +46,13 @@ if (-not $settingsCheck.WaitForExit(60000)) {
     $settingsCheck.Kill($true)
     throw 'Settings / dialog verification exceeded 60 seconds'
 }
-if ($settingsCheck.ExitCode -ne 0) { throw (Get-Content $settingsResult -Raw) }
+if ($settingsCheck.ExitCode -ne 0) {
+    Write-Host "Settings verifier exit code: $($settingsCheck.ExitCode)"
+    # Only application-defined fixed stage labels; do not collect Windows event logs or dumps.
+    if (Test-Path "$settingsResult.trace") { Get-Content "$settingsResult.trace" | Write-Host }
+    if (Test-Path $settingsResult) { throw (Get-Content $settingsResult -Raw) }
+    throw 'Settings verifier exited before writing a result; see exit code and fixed stage labels above.'
+}
 # Render the actual settings window with sample devices, independent of CI audio hardware.
 $preview = Start-Process $app -ArgumentList '--preview' -PassThru
 try {

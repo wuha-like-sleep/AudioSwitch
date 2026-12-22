@@ -50,5 +50,6 @@ jobs:
             artifacts/startup-timing.txt
             artifacts/audio-interfaces.txt
             artifacts/settings-checks.txt
+            artifacts/settings-checks.txt.trace
             artifacts/login-component-checks.txt
           if-no-files-found: error

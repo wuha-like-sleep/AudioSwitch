@@ -150,7 +150,7 @@ internal sealed class DeviceSelectionForm : ChromeForm
             layout.Controls.Add(toggle, 0, 0);
             layout.Controls.Add(new Label { Text = index >= 0 ? $"循环顺序 · {index + 1:00}" + (online ? "" : " · 选择已保留") : "未加入循环", Dock = DockStyle.Fill, ForeColor = online ? Color.FromArgb(27, 139, 103) : Theme.Muted, Padding = new Padding(Scale(44), 0, 0, 0), AutoEllipsis = true }, 0, 1);
             var badge = new RoundedPanel { SurfaceColor = online ? Color.FromArgb(231, 247, 239) : Color.FromArgb(240, 243, 249), Size = new Size(Scale(72), Scale(34)), Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(Scale(5), 0, Scale(5), 0) };
-            badge.Controls.Add(new Label { Text = online ? "在线" : "未连接", ForeColor = online ? Color.FromArgb(27, 139, 103) : Theme.Muted, BackColor = Color.Transparent, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font(Font.FontFamily, 9) });
+            badge.Controls.Add(new Label { Text = online ? "在线" : "未连接", ForeColor = online ? Color.FromArgb(27, 139, 103) : Theme.Muted, BackColor = Color.Transparent, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = statusFont });
             layout.Controls.Add(badge, 1, 0); layout.SetRowSpan(badge, 2);
             var up = new ThemeButton { Text = "↑", Dock = DockStyle.Fill, Enabled = index > 0, AccessibleName = "上移 " + device.Name };
             var down = new ThemeButton { Text = "↓", Dock = DockStyle.Fill, Enabled = index >= 0 && index < selected.Count - 1, AccessibleName = "下移 " + device.Name };
