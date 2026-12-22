@@ -7,7 +7,7 @@ internal static class SwitchPreparation
 {
     // Retry only the read/selection stage. Never repeat a possibly partially applied write.
     internal static async Task<PreparedSwitch> PrepareAsync(Settings settings, string? explicitTarget, bool startupGrace,
-        Func<Task<AudioSnapshot>> read, Func<CancellationToken, Task> delay, Action waiting, CancellationToken cancellation)
+        Func<Task<AudioSnapshot>> read, Func<CancellationToken, Task> delay, Action waiting, CancellationToken cancellation, string? departedDevice = null)
     {
         bool announced = false;
         for (int attempt = 0; ; attempt++)
@@ -17,7 +17,11 @@ internal static class SwitchPreparation
             {
                 var snapshot = await read();
                 cancellation.ThrowIfCancellationRequested();
-                var target = explicitTarget ?? SwitchTarget.Choose(settings, snapshot.Current, snapshot.Devices.Select(d => d.Id));
+                var target = departedDevice == null
+                    ? explicitTarget ?? SwitchTarget.Choose(settings, snapshot.Current, snapshot.Devices.Select(d => d.Id))
+                    : SwitchTarget.Fallback(settings, departedDevice, snapshot.Current, snapshot.Devices.Select(d => d.Id));
+                if (departedDevice != null && target == null)
+                    throw new OperationCanceledException("音频状态已改变，取消旧的断连回退。");
                 var device = snapshot.Devices.FirstOrDefault(d => d.Id == target);
                 if (device != null) return new(device, snapshot.Current == device.Id);
                 if (!startupGrace || attempt >= 5)
@@ -75,5 +79,23 @@ internal static class SwitchPreparation
             () => { reads++; return Task.FromResult(new AudioSnapshot([new("a", "A")], "a")); },
             _ => throw new Exception("Unexpected delay"), () => { }, CancellationToken.None);
         if (!prepared.AlreadyCurrent || reads != 1) throw new Exception("Current-device selection failed");
+        var fallbackSettings = new Settings("a", "b", Devices: [new("a", "A"), new("b", "B"), new("c", "C")]);
+        foreach (var snapshot in new[] {
+            new AudioSnapshot([new("b", "B"), new("c", "C")], "b"), // Windows already chose a configured output.
+            new AudioSnapshot([new("a", "A"), new("b", "B")], "outside") }) // Departed device reconnected.
+        {
+            try
+            {
+                await PrepareAsync(fallbackSettings, "b", false, () => Task.FromResult(snapshot),
+                    _ => throw new Exception("Unexpected fallback delay"), () => { }, CancellationToken.None, departedDevice: "a");
+                throw new Exception("Obsolete departure produced a write target");
+            }
+            catch (OperationCanceledException) { }
+        }
+        prepared = await PrepareAsync(fallbackSettings, "b", false,
+            () => Task.FromResult(new AudioSnapshot([new("c", "C")], "outside")),
+            _ => throw new Exception("Unexpected fallback delay"), () => { }, CancellationToken.None, departedDevice: "a");
+        if (prepared.Device.Id != "c" || prepared.AlreadyCurrent)
+            throw new Exception("Fallback did not use the latest available output");
     }
 }

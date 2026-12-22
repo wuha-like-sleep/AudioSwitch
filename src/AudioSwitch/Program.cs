@@ -305,8 +305,9 @@ internal sealed class TrayContext : ApplicationContext
         try { Volatile.Read(ref pendingSwitch)?.Cancel(); }
         catch (ObjectDisposedException) { } // A session notification can race UI completion.
     }
-    private async void RequestSwitch(string? explicitTarget, bool automatic = false)
+    private async void RequestSwitch(string? explicitTarget, string? departedDevice = null)
     {
+        bool automatic = departedDevice != null;
         if (settings == null) { Configure(); return; }
         if (disposed || suspended || (!automatic && sessionLocked)) return;
         if (switching)
@@ -325,7 +326,7 @@ internal sealed class TrayContext : ApplicationContext
                 !automatic && startupGrace != null && startupGrace.Elapsed < TimeSpan.FromSeconds(30),
                 () => Task.Run(() => new AudioSnapshot(AudioDevices.List(), AudioDevices.Default()), cancellation.Token),
                 token => Task.Delay(350, token),
-                () => ShowSwitchToast("正在准备音频设备", "设备尚未就绪，正在短暂重试…", progress: true), cancellation.Token);
+                () => ShowSwitchToast("正在准备音频设备", "设备尚未就绪，正在短暂重试…", progress: true), cancellation.Token, departedDevice);
             cancellation.Token.ThrowIfCancellationRequested();
             if (disposed || revision != audioRevision || (!automatic && sessionLocked) || suspended) return;
             if (automatic && prepared.AlreadyCurrent) return;
@@ -385,8 +386,9 @@ internal sealed class TrayContext : ApplicationContext
             tray.Text = text.Length > 63 ? text[..60] + "…" : text;
             var fallback = settings == null ? null : SwitchTarget.Fallback(settings, previousOutput, current, devices.Select(d => d.Id));
             // Consume this departure before starting async work, so a failed write is not replayed by polling.
+            var departed = previousOutput;
             previousOutput = current;
-            if (fallback != null) RequestSwitch(fallback, automatic: true);
+            if (fallback != null) RequestSwitch(fallback, departedDevice: departed);
             lastError = null;
         }
         catch (Exception ex)
