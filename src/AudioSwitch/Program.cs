@@ -56,9 +56,12 @@ internal static class Program
             preview.ShowDialog();
             return;
         }
-        if (args.Contains("--preview-devices"))
+        if (args.Contains("--preview-devices") || args.Contains("--preview-devices-empty"))
         {
-            using var preview = new DeviceSelectionForm([new("a", "USB 耳机"), new("b", "蓝牙音箱"), new("c", "显示器 · HDMI")], [new("a", "USB 耳机"), new("b", "蓝牙音箱"), new("c", "显示器 · HDMI")]);
+            List<OutputDevice> samples = [new("a", "USB 耳机"), new("b", "蓝牙音箱"), new("c", "显示器 · HDMI")];
+            bool empty = args.Contains("--preview-devices-empty");
+            using var preview = new DeviceSelectionForm(empty ? samples : [samples[0], samples[2]], samples);
+            if (empty) preview.Filter = DeviceFilter.Offline;
             preview.ShowDialog(); return;
         }
         if (args.Contains("--preview-proximity"))

@@ -16,6 +16,8 @@ internal sealed class DeviceSelectionForm : ChromeForm
     private readonly ThemeButton clear = new() { Text = "×", Dock = DockStyle.Fill, Margin = new Padding(5, 0, 0, 0), AccessibleName = "清除设备搜索" };
     private readonly ThemeButton refresh = Button("刷新设备", false);
     private readonly ThemeButton done = Button("完成", true);
+    private readonly Font selectedFont;
+    private readonly Font statusFont;
     private DeviceFilter filter;
     internal bool IsRefreshing { get; private set; }
     internal DeviceFilter Filter { get => filter; set { filter = value; rows.AutoScrollPosition = Point.Empty; Render(); } }
@@ -27,6 +29,7 @@ internal sealed class DeviceSelectionForm : ChromeForm
         this.available = available.ToList(); this.selected = selected.DistinctBy(d => d.Id).ToList();
         Text = "AudioSwitch · 管理输出设备"; Icon = BrandIcon.Load();
         Font = new Font("Microsoft YaHei UI", 10); ForeColor = Theme.Ink; BackColor = Color.FromArgb(243, 246, 251);
+        selectedFont = new Font(Font, FontStyle.Bold); statusFont = new Font(Font.FontFamily, 9);
         ClientSize = new Size(680, 700); StartPosition = FormStartPosition.CenterParent;
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(24) };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -70,7 +73,7 @@ internal sealed class DeviceSelectionForm : ChromeForm
         footer.Controls.AddRange([done, cancel, refresh]); root.Controls.Add(footer, 0, 6);
         Controls.Add(root); root.BringToFront(); AcceptButton = done; CancelButton = cancel;
         rows.SizeChanged += (_, _) => ResizeRows();
-        Render(); Shown += (_, _) => done.Focus();
+        Render(); Shown += (_, _) => { if (done.Enabled) done.Focus(); else search.Focus(); };
     }
     private List<OutputDevice> Entries() => selected.Select(d => available.FirstOrDefault(a => a.Id == d.Id) ?? d).Concat(available.Where(d => selected.All(s => s.Id != d.Id))).ToList();
     private bool Matches(OutputDevice device) => device.Name.Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)
@@ -122,7 +125,7 @@ internal sealed class DeviceSelectionForm : ChromeForm
             var body = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 1, BackColor = Color.White };
             body.RowStyles.Add(new RowStyle(SizeType.Absolute, Scale(30))); body.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); body.RowStyles.Add(new RowStyle(SizeType.Absolute, Scale(36)));
             bool filtered = search.Text.Trim().Length > 0 || filter != DeviceFilter.All;
-            body.Controls.Add(new Label { Text = filtered ? "没有符合条件的设备" : "等待连接输出设备", Font = new Font(Font, FontStyle.Bold), Dock = DockStyle.Fill }, 0, 0);
+            body.Controls.Add(new Label { Text = filtered ? "没有符合条件的设备" : "等待连接输出设备", Font = selectedFont, Dock = DockStyle.Fill }, 0, 0);
             body.Controls.Add(new Label { Text = filtered ? "试试其他关键词，或重置筛选查看全部设备。" : "连接 USB、蓝牙或 HDMI 设备后，点击刷新设备。", ForeColor = Theme.Muted, Dock = DockStyle.Fill }, 0, 1);
             var reset = new ThemeButton { Text = "重置筛选", Width = Scale(120), Dock = DockStyle.Left, Enabled = filtered };
             reset.Click += (_, _) => { filter = DeviceFilter.All; search.Clear(); Render(); search.Focus(); };
@@ -137,7 +140,7 @@ internal sealed class DeviceSelectionForm : ChromeForm
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2, BackColor = Color.White };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Scale(82))); layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Scale(40))); layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Scale(40)));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, Scale(30))); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            var toggle = new Toggle { Text = device.Name, Font = new Font(Font, index >= 0 ? FontStyle.Bold : FontStyle.Regular), Checked = index >= 0, Dock = DockStyle.Fill, Margin = Padding.Empty };
+            var toggle = new Toggle { Text = device.Name, Font = index >= 0 ? selectedFont : Font, Checked = index >= 0, Dock = DockStyle.Fill, Margin = Padding.Empty };
             toggle.CheckedChanged += (_, _) =>
             {
                 if (toggle.Checked) selected.Add(device); else selected.RemoveAll(d => d.Id == device.Id);
@@ -170,6 +173,11 @@ internal sealed class DeviceSelectionForm : ChromeForm
         if (keys == (Keys.Control | Keys.F)) { search.Focus(); search.SelectAll(); return true; }
         if (keys == Keys.Escape && search.Text.Length > 0) { search.Clear(); return true; }
         return base.ProcessCmdKey(ref message, keys);
+    }
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing) { selectedFont?.Dispose(); statusFont?.Dispose(); }
     }
     private void ResizeRows() { foreach (var card in rows.Controls.OfType<RoundedPanel>()) card.Width = Math.Max(200, rows.ClientSize.Width - Scale(4)); }
     private static ThemeButton Button(string text, bool primary) => new() { Text = text, Primary = primary, Size = new Size(120, 42), Margin = new Padding(10, 10, 0, 0) };

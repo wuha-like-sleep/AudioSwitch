@@ -270,6 +270,7 @@ internal static class SettingsStore
             if (!chooser.VisibleIds.SequenceEqual(["b"])) throw new Exception("Offline filter lost a saved disconnected device.");
             chooser.SearchQuery = "HDMI";
             if (chooser.VisibleIds.Count != 0) throw new Exception("Search did not combine with the status filter.");
+            VerifyButtonBounds(chooser);
             chooser.SearchQuery = ""; chooser.AddVisibleOnline();
             if (chooser.Selection.Count != 2) throw new Exception("Offline-filter bulk add changed selection.");
             chooser.RemoveVisible();
