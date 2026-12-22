@@ -65,7 +65,7 @@ internal sealed class ThemeButton : Control, IButtonControl
         TabStop = true; AccessibleRole = AccessibleRole.PushButton; BackColor = Color.Transparent;
         Cursor = Cursors.Hand;
     }
-    protected override void OnPaintBackground(PaintEventArgs e) => e.Graphics.Clear(Color.FromArgb(243, 246, 251));
+    protected override void OnPaintBackground(PaintEventArgs e) => base.OnPaintBackground(e);
     protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }

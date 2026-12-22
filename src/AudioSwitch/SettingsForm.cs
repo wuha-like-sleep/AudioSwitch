@@ -218,10 +218,17 @@ internal sealed class SettingsForm : ChromeForm
             if (DialogResult != DialogResult.OK && HasUnsavedChanges && !AppDialog.ConfirmDiscard(this))
             { e.Cancel = true; DialogResult = DialogResult.None; }
         };
-        refresh.Click += (_, _) =>
+        refresh.Click += async (_, _) =>
         {
-            try { UpdateDevices(AudioDevices.List(), AudioDevices.Default()); FillMonitors((toastMonitor.SelectedItem as Choice)?.Id ?? ""); }
-            catch (Exception ex) { AppDialog.Show(this, ex.Message, "刷新失败"); }
+            refresh.Enabled = false; refresh.Text = "读取中…";
+            try
+            {
+                var snapshot = await Task.Run(() => new AudioSnapshot(AudioDevices.List(), AudioDevices.Default()));
+                if (IsDisposed) return;
+                UpdateDevices(snapshot.Devices, snapshot.Current); FillMonitors((toastMonitor.SelectedItem as Choice)?.Id ?? "");
+            }
+            catch (Exception ex) { if (!IsDisposed) AppDialog.Show(this, ex.Message, "刷新失败"); }
+            finally { if (!IsDisposed) { refresh.Enabled = true; refresh.Text = "刷新设备"; } }
         };
         save.Click += (_, _) =>
         {

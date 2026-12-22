@@ -253,6 +253,65 @@ internal static class SettingsStore
         bool rejectedCalibration = false;
         try { SignalCalibration.Recommend([-60, -61]); } catch (InvalidOperationException) { rejectedCalibration = true; }
         if (!rejectedCalibration) throw new InvalidOperationException("Calibration accepted too few samples.");
+        Trace("Checking device filters and asynchronous refresh");
+        void CompleteUiTask(Task task)
+        {
+            var deadline = System.Diagnostics.Stopwatch.StartNew();
+            while (!task.IsCompleted && deadline.Elapsed < TimeSpan.FromSeconds(5)) Application.DoEvents();
+            if (!task.IsCompleted) throw new TimeoutException("Device refresh UI continuation timed out.");
+            task.GetAwaiter().GetResult();
+        }
+        List<OutputDevice> onlineDevices = [new("a", "USB 耳机"), new("c", "显示器 HDMI")];
+        List<OutputDevice> savedDevices = [onlineDevices[0], new("b", "蓝牙音箱")];
+        using (var chooser = new DeviceSelectionForm(onlineDevices, savedDevices))
+        {
+            chooser.Show(); VerifyButtonBounds(chooser);
+            chooser.Filter = DeviceFilter.Offline;
+            if (!chooser.VisibleIds.SequenceEqual(["b"])) throw new Exception("Offline filter lost a saved disconnected device.");
+            chooser.SearchQuery = "HDMI";
+            if (chooser.VisibleIds.Count != 0) throw new Exception("Search did not combine with the status filter.");
+            chooser.SearchQuery = ""; chooser.AddVisibleOnline();
+            if (chooser.Selection.Count != 2) throw new Exception("Offline-filter bulk add changed selection.");
+            chooser.RemoveVisible();
+            if (!chooser.Selection.Select(d => d.Id).SequenceEqual(["a"])) throw new Exception("Filtered removal changed an online selection.");
+            chooser.Filter = DeviceFilter.Online; chooser.AddVisibleOnline();
+            chooser.Filter = DeviceFilter.Selected;
+            if (!chooser.VisibleIds.SequenceEqual(["a", "c"]) || savedDevices.Count != 2)
+                throw new Exception("Selected filter or source selection isolation failed.");
+            chooser.Close();
+        }
+        using (var chooser = new DeviceSelectionForm(onlineDevices, savedDevices))
+        {
+            chooser.Show();
+            var pending = new TaskCompletionSource<List<OutputDevice>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var refreshTask = chooser.RefreshDevicesAsync(() => pending.Task);
+            if (!chooser.IsRefreshing || refreshTask.IsCompleted) throw new Exception("Refresh did not yield to the UI.");
+            chooser.MoveDevice("b", -1); chooser.Filter = DeviceFilter.Online; chooser.SearchQuery = "HDMI";
+            CompleteUiTask(chooser.RefreshDevicesAsync(() => throw new Exception("Overlapping refresh started.")));
+            pending.SetResult([new("a", "USB 耳机 新名称"), new("b", "蓝牙音箱 新名称"), onlineDevices[1]]);
+            CompleteUiTask(refreshTask);
+            if (chooser.IsRefreshing || chooser.Filter != DeviceFilter.Online || chooser.SearchQuery != "HDMI"
+                || !chooser.Selection.Select(d => d.Id).SequenceEqual(["b", "a"])
+                || chooser.Selection[0].Name != "蓝牙音箱 新名称" || !chooser.VisibleIds.SequenceEqual(["c"]))
+                throw new Exception("Refresh lost edits, order, names or filters made while waiting.");
+            try
+            {
+                CompleteUiTask(chooser.RefreshDevicesAsync(() => Task.FromException<List<OutputDevice>>(new InvalidOperationException("Expected refresh failure"))));
+                throw new Exception("Refresh failure was hidden.");
+            }
+            catch (InvalidOperationException) { }
+            if (chooser.IsRefreshing || !chooser.Selection.Select(d => d.Id).SequenceEqual(["b", "a"]))
+                throw new Exception("Failed refresh damaged selection or left controls busy.");
+            chooser.Close();
+        }
+        using (var chooser = new DeviceSelectionForm(onlineDevices, savedDevices))
+        {
+            chooser.Show();
+            var pending = new TaskCompletionSource<List<OutputDevice>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var refreshTask = chooser.RefreshDevicesAsync(() => pending.Task);
+            chooser.Close(); pending.SetResult(onlineDevices);
+            CompleteUiTask(refreshTask);
+        }
         var legacyProximity = JsonSerializer.Deserialize<ProximitySettings>("""{"Enabled":false,"PhoneId":"phone","SignalThreshold":-75}""");
         if (legacyProximity?.SignalHysteresis != 5) throw new InvalidOperationException("Older signal settings lost their default recovery buffer.");
         VerifyProximity();
