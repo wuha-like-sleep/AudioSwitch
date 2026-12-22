@@ -16,4 +16,13 @@ internal static class SwitchTarget
         }
         return null;
     }
+    public static string? Fallback(Settings settings, string? previous, string? current, IEnumerable<string> connected)
+    {
+        var order = Order(settings);
+        var online = connected.ToHashSet(StringComparer.Ordinal);
+        if (previous == null || !order.Any(d => d.Id == previous) || online.Contains(previous)
+            || order.Any(d => d.Id == current)) return null;
+        return Choose(settings, previous, online);
+    }
+
 }

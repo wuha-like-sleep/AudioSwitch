@@ -146,6 +146,34 @@ internal static class SettingsStore
             || SwitchTarget.Choose(first, first.Headphones, [first.Headphones]) != first.Headphones
             || SwitchTarget.Choose(first, null, []) != null)
             throw new InvalidOperationException("Connected device switch selection failed.");
+        var fallbackSettings = new Settings("a", "b", Devices: [new("a", "A"), new("b", "B"), new("c", "C")]);
+        if (SwitchTarget.Fallback(fallbackSettings, "a", "outside", ["b", "c"]) != "b"
+            || SwitchTarget.Fallback(fallbackSettings, "a", "b", ["b", "c"]) != null
+            || SwitchTarget.Fallback(fallbackSettings, "a", "outside", ["a", "b"]) != null
+            || SwitchTarget.Fallback(fallbackSettings, "outside", "another", ["b", "c"]) != null
+            || SwitchTarget.Fallback(fallbackSettings, null, "outside", ["b"]) != null
+            || SwitchTarget.Fallback(fallbackSettings, "a", "outside", []) != null
+            || SwitchTarget.Fallback(fallbackSettings, "outside", "outside", ["b"]) != null)
+            throw new InvalidOperationException("Departure fallback ignored configured/current/connected device constraints.");
+        Trace("Checking progress notification lifecycle");
+        using (var notifications = new SwitchNotifications())
+        {
+            var progress = new SwitchToast("正在准备", "测试提示", duration: 30000);
+            notifications.Show(progress, isProgress: true);
+            notifications.ClearProgress();
+            notifications.ClearProgress();
+            if (!progress.IsDisposed) throw new InvalidOperationException("Cancelled progress remained open.");
+            var result = new SwitchToast("已切换输出", "测试结果", duration: 30000);
+            notifications.Show(result);
+            notifications.ClearProgress();
+            if (result.IsDisposed || !result.Visible) throw new InvalidOperationException("Operation cleanup hid the completed result.");
+            var replacement = new SwitchToast("正在切换", "测试替换", duration: 30000);
+            notifications.Show(replacement, isProgress: true);
+            if (!result.IsDisposed) throw new InvalidOperationException("New notification did not replace the previous window.");
+            notifications.Show(null, isProgress: true);
+            notifications.ClearProgress();
+            if (!replacement.IsDisposed) throw new InvalidOperationException("Disabling notifications left the previous window open.");
+        }
         Trace("Opening toast style verification");
         using (var style = new ToastStyleForm("", "top-left", 3000))
         {

@@ -126,7 +126,7 @@ internal sealed class TrayContext : ApplicationContext
     private Settings? settings;
     private bool configuring;
     private SettingsForm? settingsForm;
-    private SwitchToast? toast;
+    private readonly SwitchNotifications notifications = new();
     private string? lastError;
     private string? previousOutput;
     private bool readingAudio, disposed;
@@ -305,11 +305,15 @@ internal sealed class TrayContext : ApplicationContext
         try { Volatile.Read(ref pendingSwitch)?.Cancel(); }
         catch (ObjectDisposedException) { } // A session notification can race UI completion.
     }
-    private async void RequestSwitch(string? explicitTarget)
+    private async void RequestSwitch(string? explicitTarget, bool automatic = false)
     {
         if (settings == null) { Configure(); return; }
-        if (disposed || sessionLocked || suspended) return;
-        if (switching) { ShowSwitchToast("正在切换输出", "请稍候，完成后可再次切换"); return; }
+        if (disposed || suspended || (!automatic && sessionLocked)) return;
+        if (switching)
+        {
+            if (!automatic) ShowSwitchToast("正在切换输出", "请稍候，完成后可再次切换", progress: true);
+            return;
+        }
         switching = true;
         int revision = ++audioRevision;
         using var cancellation = new CancellationTokenSource();
@@ -318,12 +322,13 @@ internal sealed class TrayContext : ApplicationContext
         try
         {
             var prepared = await SwitchPreparation.PrepareAsync(settings, explicitTarget,
-                startupGrace != null && startupGrace.Elapsed < TimeSpan.FromSeconds(30),
+                !automatic && startupGrace != null && startupGrace.Elapsed < TimeSpan.FromSeconds(30),
                 () => Task.Run(() => new AudioSnapshot(AudioDevices.List(), AudioDevices.Default()), cancellation.Token),
                 token => Task.Delay(350, token),
-                () => ShowSwitchToast("正在准备音频设备", "设备尚未就绪，正在短暂重试…"), cancellation.Token);
+                () => ShowSwitchToast("正在准备音频设备", "设备尚未就绪，正在短暂重试…", progress: true), cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
-            if (disposed || revision != audioRevision || sessionLocked || suspended) return;
+            if (disposed || revision != audioRevision || (!automatic && sessionLocked) || suspended) return;
+            if (automatic && prepared.AlreadyCurrent) return;
             if (!prepared.AlreadyCurrent)
             {
                 writing = true;
@@ -331,12 +336,13 @@ internal sealed class TrayContext : ApplicationContext
                 await Task.Run(() => AudioDevices.SetDefault(prepared.Device.Id), cancellation.Token);
             }
             if (disposed || revision != audioRevision || cancellation.IsCancellationRequested) return;
-            ShowSwitchToast(prepared.AlreadyCurrent ? "正在使用此设备" : "已切换输出", prepared.Device.Name);
-            if (startupTiming?.Mark("FirstSwitchCompleted") == true) _ = startupTiming.SaveAsync();
+            ShowSwitchToast(automatic ? "设备断开，已切换输出" : prepared.AlreadyCurrent ? "正在使用此设备" : "已切换输出", prepared.Device.Name);
+            if (!automatic && startupTiming?.Mark("FirstSwitchCompleted") == true) _ = startupTiming.SaveAsync();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
+            if (!disposed) notifications.ClearProgress();
             if (!disposed && !cancellation.IsCancellationRequested)
                 Notify(writing ? "切换未完成，部分默认输出可能已经改变。请检查 Windows 声音设置。\n" + ex.Message
                     : "切换尚未开始：" + ex.Message, true);
@@ -345,16 +351,15 @@ internal sealed class TrayContext : ApplicationContext
         {
             Volatile.Write(ref pendingSwitch, null);
             switching = false;
-            if (!disposed) RefreshStatus();
+            if (!disposed) { notifications.ClearProgress(); RefreshStatus(); }
         }
     }
 
-    private void ShowSwitchToast(string title, string name)
+    private void ShowSwitchToast(string title, string name, bool progress = false)
     {
-        toast?.Close(); toast?.Dispose(); toast = null;
-        if (settings?.ShowSwitchNotifications == false) return;
-        toast = new SwitchToast(title, name, settings?.ToastMonitor ?? "", settings?.ToastDuration ?? 2200, settings?.ToastCorner ?? "bottom-right");
-        toast.Show();
+        var next = settings?.ShowSwitchNotifications == false ? null :
+            new SwitchToast(title, name, settings?.ToastMonitor ?? "", settings?.ToastDuration ?? 2200, settings?.ToastCorner ?? "bottom-right");
+        notifications.Show(next, progress);
     }
 
     private async void RefreshStatus()
@@ -378,16 +383,10 @@ internal sealed class TrayContext : ApplicationContext
             settingsForm?.UpdateDevices(devices, current);
             string text = "当前：" + name;
             tray.Text = text.Length > 63 ? text[..60] + "…" : text;
-            if (settings != null && previousOutput != null)
-            {
-                var order = SwitchTarget.Order(settings);
-                if (order.Any(d => d.Id == previousOutput) && devices.All(d => d.Id != previousOutput) && order.All(d => d.Id != current))
-                {
-                    var fallback = SwitchTarget.Choose(settings, previousOutput, devices.Select(d => d.Id));
-                    if (fallback != null) AudioDevices.SetDefault(fallback);
-                }
-            }
+            var fallback = settings == null ? null : SwitchTarget.Fallback(settings, previousOutput, current, devices.Select(d => d.Id));
+            // Consume this departure before starting async work, so a failed write is not replayed by polling.
             previousOutput = current;
+            if (fallback != null) RequestSwitch(fallback, automatic: true);
             lastError = null;
         }
         catch (Exception ex)
@@ -424,7 +423,7 @@ internal sealed class TrayContext : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { disposed = true; CancelPendingSwitch(); delayedUpdates.Dispose(); SystemEvents.SessionSwitch -= SessionChanged; SystemEvents.PowerModeChanged -= PowerChanged; bluetooth.Dispose(); timer.Stop(); timer.Dispose(); toast?.Dispose(); if (updateService.IsValueCreated) updateService.Value.Dispose(); hotkey.Dispose(); tray.Visible = false; tray.Dispose(); menu.Dispose(); }
+        if (disposing) { disposed = true; CancelPendingSwitch(); delayedUpdates.Dispose(); SystemEvents.SessionSwitch -= SessionChanged; SystemEvents.PowerModeChanged -= PowerChanged; bluetooth.Dispose(); timer.Stop(); timer.Dispose(); notifications.Dispose(); if (updateService.IsValueCreated) updateService.Value.Dispose(); hotkey.Dispose(); tray.Visible = false; tray.Dispose(); menu.Dispose(); }
         base.Dispose(disposing);
     }
 }
